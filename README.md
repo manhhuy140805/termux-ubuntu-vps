@@ -43,6 +43,7 @@ Transform an old or spare Android smartphone into a lightweight, 24/7 personal w
   - [Step 7: Autostart on Reboot (Termux:Boot & Wake-Lock)](#step-7-autostart-on-reboot-termuxboot--wake-lock)
   - [Step 8: Process Monitoring & Useful Commands](#step-8-process-monitoring--useful-commands)
 - [🚀 Phase 4: Automated CI/CD with GitHub Actions](#-phase-4-automated-cicd-with-github-actions)
+- [🤖 Phase 5: AI Bot Worker (FreePi) + Telegram](#-phase-5-ai-bot-worker-freepi--telegram)
 - [4. Known Limitations & Technical Constraints](#4-known-limitations--technical-constraints)
 - [5. Operations & Maintenance Checklist](#5-operations--maintenance-checklist)
 - [6. License](#6-license)
@@ -540,6 +541,66 @@ Every time you run `git push origin main`, GitHub Actions will:
 * 👉 [**PostgreSQL Installation & Database Management via DBeaver**](docs/en/dbeaver-database-guide.md) *(Vietnamese: [Bản tiếng Việt](docs/vi/dbeaver-database-guide.md))*
 
 *(Workflow template available at: [`.github/workflows/deploy.yml.example`](.github/workflows/deploy.yml.example))*.
+
+---
+
+## 🤖 Phase 5: AI Bot Worker (FreePi) + Telegram
+
+Turn the Android VPS into an **AI bot worker** inside Ubuntu PRoot: receives tasks, works inside a project directory, keeps full transcripts, resets the agent session after every task, and reports to / takes commands and menus from Telegram.
+
+### How it works (summary)
+
+```text
+Telegram ⟷ telegram-relay.mjs ⟷ ~/.freepi-bot/inbox|outbox
+                                        ▲
+                    freepi-bridge.ts (extension) inside tmux "freepi" (free-pi-cli)
+```
+
+- `free-pi-cli` has no headless mode (`--print` is rejected) → runs in **tmux** and is driven through the extension API (`pi.sendUserMessage`, `agent_settled`, `ctx.newSession()`).
+- One task = **fresh session** (reset via `/bot-reset`), **transcripts kept** (`.json` + raw `.session.jsonl`).
+- **Telegram**: reports `✅ completed` / `⛔ BLOCKED` / `⏳ possibly blocked` / `⏸ waiting on terminal` / `♻️ watchdog restart`; plain text creates tasks; a pinned 2-button keyboard (`☰ Menu`, `📁 Workspace`) picks the working directory right in the chat and remembers it.
+- **Watchdog** (`bot-watchdog.sh`) under PM2: self-restarts when tmux dies / heartbeat goes stale / busy-resetting gets stuck.
+- **Autostart**: `scripts/start-services.sh` now starts bot-services + telegram-services at the end of `start_services()` → opening Termux manually and running `proot-distro login ubuntu` brings bot + relay + watchdog up.
+
+### Files
+
+- Scripts + extension: [`scripts/bot/`](scripts/bot/) — `freepi-bridge.ts`, `bot-services.sh`, `bot-task.sh`, `bot-watchdog.sh`, `telegram-relay.mjs`, `telegram-services.sh` (plus `README.md`).
+- **Full deployment guide:** 👉 [**Deploy & Set Up a FreePi AI Bot Worker on the Android VPS**](docs/en/bot-deploy-guide.md) *(Vietnamese: [Bản tiếng Việt](docs/vi/bot-deploy-guide.md))*.
+
+### Quick start
+
+```sh
+# 1. Inside Ubuntu PRoot:
+sudo apt-get install -y nodejs git jq tmux
+sudo npm install -g free-pi-cli@latest
+free-pi-cli --device-login        # or free-pi-cli -> freepi.ai/connect link (Google/email)
+
+# 2. Install scripts + extension
+mkdir -p ~/.free-pi/agent/extensions ~/scripts ~/logs ~/work
+cp scripts/bot/freepi-bridge.ts ~/.free-pi/agent/extensions/
+cp scripts/bot/{bot-services.sh,bot-task.sh,bot-watchdog.sh,telegram-relay.mjs,telegram-services.sh} ~/scripts/
+chmod +x ~/scripts/*.sh
+
+# 3. Env + start bot
+mkdir -p ~/.config/freepi-bot
+printf 'FREEPI_BOT_WORKDIR=/home/dev\nWORKSPACES_ROOT=/home/dev\nWATCHDOG_INTERVAL=30\n' > ~/.config/freepi-bot/bot.env
+chmod 600 ~/.config/freepi-bot/bot.env
+~/scripts/bot-services.sh start && ~/scripts/bot-services.sh status
+
+# 4. Telegram (@BotFather token + chat id)
+cat > ~/.config/freepi-bot/telegram.env <<'ENV'
+TELEGRAM_BOT_TOKEN=<token from BotFather>
+TELEGRAM_CHAT_ID=<your chat id>
+ENV
+chmod 600 ~/.config/freepi-bot/telegram.env
+~/scripts/telegram-services.sh start
+
+# 5. Watchdog under PM2
+pm2 start ~/scripts/bot-watchdog.sh --name freepi-watchdog --interpreter bash -- loop
+pm2 save
+```
+
+Full details (architecture, spool, env vars, task tests, Telegram menus/workspace, watchdog, PRoot/Android troubleshooting, optional FocusProject integration): see [docs/en/bot-deploy-guide.md](docs/en/bot-deploy-guide.md).
 
 ---
 

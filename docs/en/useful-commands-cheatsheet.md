@@ -15,6 +15,7 @@ This document compiles the most essential and frequently used DevOps commands fo
 5. [Tailscale Mesh VPN Inspection](#5-tailscale-mesh-vpn-inspection)
 6. [Hardware & Thermal Monitoring (RAM, CPU, Battery)](#6-hardware--thermal-monitoring-ram-cpu-battery)
 7. [Emergency Rescue & System Cleanup Commands](#7-emergency-rescue--system-cleanup-commands)
+8. [AI Bot Worker (FreePi) & Telegram](#8-ai-bot-worker-freepi--telegram)
 
 ---
 
@@ -270,3 +271,59 @@ npm cache clean --force
 rm -f ~/nohup.out ~/logs/*.log
 pm2 flush
 ```
+
+---
+
+## 8. AI Bot Worker (FreePi) & Telegram
+
+> Full deployment guide: [docs/en/bot-deploy-guide.md](bot-deploy-guide.md) • Scripts: [scripts/bot/](../../scripts/bot/)
+
+### 8.1. Manage the FreePi session + Telegram relay
+```bash
+# FreePi session in tmux (session name "freepi")
+~/scripts/bot-services.sh start | stop | restart | status
+
+# Telegram relay (nohup + PID file)
+~/scripts/telegram-services.sh start | stop | restart | status
+
+# Attach to the FreePi TUI (Ctrl-b d to detach)
+tmux attach -t freepi
+
+# Watchdog (PM2)
+pm2 start ~/scripts/bot-watchdog.sh --name freepi-watchdog --interpreter bash -- loop
+pm2 save
+pm2 logs freepi-watchdog --lines 30
+```
+
+### 8.2. Send a task from the CLI
+```bash
+cat > /tmp/prompt.txt <<'PROMPT'
+<What to do + acceptance criteria>
+End with a short report. If you cannot continue, start your last line with: BLOCKED: <reason>.
+PROMPT
+~/scripts/bot-task.sh task-$(date +%Y%m%d-%H%M%S) /tmp/prompt.txt 1800
+```
+
+### 8.3. State & transcripts
+```bash
+cat ~/.freepi-bot/state.json ~/.freepi-bot/ready.json ~/.freepi-bot/heartbeat.json
+jq -r '.status, .text, .usage' ~/.freepi-bot/outbox/<task-id>.json
+tail -f ~/.freepi-bot/bridge.log          # JSONL bridge events
+tail -f ~/.freepi-bot/telegram.log        # relay log
+tail -f ~/logs/freepi.log                 # FreePi TUI output
+ls -lt ~/.freepi-bot/transcripts/ | head  # per-task transcripts
+```
+
+### 8.4. Bot troubleshooting
+```bash
+# Clear leftover FreePi processes (one session per account)
+pkill -x free-pi; ~/scripts/bot-services.sh restart
+
+# Abort the running task
+echo '{"cmd":"abort"}' > ~/.freepi-bot/inbox/cmd-abort-$(date +%s).json
+
+# Bot RAM
+ps -o pid,rss,comm -C free-pi
+```
+
+**Telegram**: pinned 2-button keyboard `☰ Menu` + `📁 Workspace`; commands `/menu`, `/ws`, `/status`, `/tasks`, `/result <id>`, `/abort`, `/reset`, `/restart`, `/log [n]`, `/keyboard`.

@@ -48,6 +48,7 @@ Tài liệu này hướng dẫn bạn cách tận dụng một chiếc điện t
   - [Bước 7: Tự khởi động sau khi điện thoại Reboot (Termux:Boot)](#bước-7-tự-khởi-động-sau-khi-điện-thoại-reboot-termuxboot)
   - [Bước 8: Quản lý tiến trình, xem Log và Script tự động](#bước-8-quản-lý-tiến-trình-xem-log-và-script-tự-động)
 - [🚀 Giai đoạn 4: Tự động hóa CI/CD với GitHub Actions](#-giai-đoạn-4-tự-động-hóa-cicd-với-github-actions)
+- [🤖 Giai đoạn 5: Bot AI Worker (FreePi) + Telegram](#-giai-đoạn-5-bot-ai-worker-freepi--telegram)
 - [4. Các giới hạn kỹ thuật cần biết](#4-các-giới-hạn-kỹ-thuật-cần-biết)
 - [5. Checklist vận hành & Bảo trì](#5-checklist-vận-hành--bảo-trì)
 - [6. Giấy phép (License)](#6-giấy-phép-license)
@@ -632,6 +633,66 @@ Mỗi khi bạn gõ `git push origin main` trên máy tính, GitHub Actions sẽ
 * 👉 [**Hướng Dẫn Cài Đặt PostgreSQL & Quản Trị Bằng DBeaver**](docs/vi/dbeaver-database-guide.md) *(Bản tiếng Anh: [English Version](docs/en/dbeaver-database-guide.md))*
 
 *(File workflow mẫu có sẵn tại: [`.github/workflows/deploy.yml.example`](.github/workflows/deploy.yml.example))*.
+
+---
+
+## 🤖 Giai đoạn 5: Bot AI Worker (FreePi) + Telegram
+
+Biến máy Android VPS thành **bot AI worker** chạy trong Ubuntu PRoot: nhận task, tự làm việc trong thư mục dự án, lưu transcript đầy đủ, reset session sau mỗi task, báo cáo và nhận lệnh/menu qua Telegram.
+
+### Cách hoạt động (tóm tắt)
+
+```text
+Telegram ⟷ telegram-relay.mjs ⟷ ~/.freepi-bot/inbox|outbox
+                                        ▲
+                    freepi-bridge.ts (extension) chạy trong tmux "freepi" (free-pi-cli)
+```
+
+- `free-pi-cli` không có chế độ headless (`--print` bị từ chối) → chạy trong **tmux**, điều khiển qua extension API (`pi.sendUserMessage`, `agent_settled`, `ctx.newSession()`).
+- Mỗi task = **session mới** (reset qua `/bot-reset`), **transcript giữ nguyên** (`.json` + file session gốc `.session.jsonl`).
+- **Telegram**: báo cáo `✅ hoàn thành` / `⛔ BLOCKED` / `⏳ có thể bị block` / `⏸ chờ trả lời` / `♻️ watchdog restart`; nhận task bằng tin nhắn thường; bàn phím ghim 2 nút **`☰ Menu`** và **`📁 Workspace`** (chọn thư mục làm việc ngay trong chat, lưu làm mặc định).
+- **Watchdog** (`bot-watchdog.sh`) chạy dưới PM2: tự restart khi tmux chết / heartbeat stale / kẹt busy-resetting.
+- **Tự khởi động**: `scripts/start-services.sh` có hook cuối hàm `start_services()` (bot-services + telegram-services) → mở Termux thủ công, chạy `proot-distro login ubuntu` là bot + relay + watchdog tự lên.
+
+### File đi kèm
+
+- Script + extension: [`scripts/bot/`](scripts/bot/) — `freepi-bridge.ts`, `bot-services.sh`, `bot-task.sh`, `bot-watchdog.sh`, `telegram-relay.mjs`, `telegram-services.sh` (kèm `README.md`).
+- **Hướng dẫn triển khai đầy đủ:** 👉 [**Tài liệu Deploy Bot AI Worker (FreePi) trên Android VPS**](docs/vi/bot-deploy-guide.md) *(English: [English Version](docs/en/bot-deploy-guide.md))*.
+
+### Quick start
+
+```sh
+# 1. Trong Ubuntu PRoot:
+sudo apt-get install -y nodejs git jq tmux
+sudo npm install -g free-pi-cli@latest
+free-pi-cli --device-login        # hoặc free-pi-cli -> link freepi.ai/connect (Google/email)
+
+# 2. Cài script + extension
+mkdir -p ~/.free-pi/agent/extensions ~/scripts ~/logs ~/work
+cp scripts/bot/freepi-bridge.ts ~/.free-pi/agent/extensions/
+cp scripts/bot/*.sh scripts/bot/telegram-relay.mjs ~/scripts/ 2>/dev/null || cp scripts/bot/{bot-services.sh,bot-task.sh,bot-watchdog.sh,telegram-relay.mjs,telegram-services.sh} ~/scripts/
+chmod +x ~/scripts/*.sh
+
+# 3. Env + start bot
+mkdir -p ~/.config/freepi-bot
+printf 'FREEPI_BOT_WORKDIR=/home/dev\nWORKSPACES_ROOT=/home/dev\nWATCHDOG_INTERVAL=30\n' > ~/.config/freepi-bot/bot.env
+chmod 600 ~/.config/freepi-bot/bot.env
+~/scripts/bot-services.sh start && ~/scripts/bot-services.sh status
+
+# 4. Telegram (token @BotFather + chat id)
+cat > ~/.config/freepi-bot/telegram.env <<'ENV'
+TELEGRAM_BOT_TOKEN=<token từ BotFather>
+TELEGRAM_CHAT_ID=<chat id của bạn>
+ENV
+chmod 600 ~/.config/freepi-bot/telegram.env
+~/scripts/telegram-services.sh start
+
+# 5. Watchdog dưới PM2
+pm2 start ~/scripts/bot-watchdog.sh --name freepi-watchdog --interpreter bash -- loop
+pm2 save
+```
+
+Chi tiết đầy đủ (kiến trúc, spool, biến môi trường, test task, menu/workspace Telegram, watchdog, xử lý sự cố PRoot/Android, tích hợp FocusProject tuỳ chọn): xem [docs/vi/bot-deploy-guide.md](docs/vi/bot-deploy-guide.md).
 
 ---
 

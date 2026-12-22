@@ -15,6 +15,7 @@ Tài liệu này tổng hợp toàn bộ các câu lệnh thực chiến thườ
 5. [Kiểm tra Mạng riêng ảo Tailscale](#5-kiểm-tra-mạng-riêng-ảo-tailscale)
 6. [Giám sát Tài nguyên Phần cứng & Nhiệt độ Máy (RAM, CPU, Pin)](#6-giám-sát-tài-nguyên-phần-cứng--nhiệt-độ-máy-ram-cpu-pin)
 7. [Các lệnh Cứu hộ Khẩn cấp & Dọn dẹp Hệ thống](#7-các-lệnh-cứu-hộ-khẩn-cấp--dọn-dẹp-hệ-thống)
+8. [Bot AI Worker (FreePi) & Telegram](#8-bot-ai-worker-freepi--telegram)
 
 ---
 
@@ -269,3 +270,59 @@ npm cache clean --force
 rm -f ~/nohup.out ~/logs/*.log
 pm2 flush
 ```
+
+---
+
+## 8. Bot AI Worker (FreePi) & Telegram
+
+> Triển khai chi tiết: [docs/vi/bot-deploy-guide.md](bot-deploy-guide.md) • Script: [scripts/bot/](../../scripts/bot/)
+
+### 8.1. Quản lý phiên FreePi + telegram relay
+```bash
+# Phiên FreePi trong tmux (tên session "freepi")
+~/scripts/bot-services.sh start | stop | restart | status
+
+# Telegram relay (nohup + PID file)
+~/scripts/telegram-services.sh start | stop | restart | status
+
+# Vào TUI FreePi (Ctrl-b d để detach)
+tmux attach -t freepi
+
+# Watchdog (PM2)
+pm2 start ~/scripts/bot-watchdog.sh --name freepi-watchdog --interpreter bash -- loop
+pm2 save
+pm2 logs freepi-watchdog --lines 30
+```
+
+### 8.2. Gửi task thủ công từ CLI
+```bash
+cat > /tmp/prompt.txt <<'PROMPT'
+<Mô tả việc + tiêu chí hoàn thành>
+Kết thúc bằng 1 báo cáo ngắn. Nếu không thể tiếp tục, bắt đầu dòng cuối bằng: BLOCKED: <lý do>.
+PROMPT
+~/scripts/bot-task.sh task-$(date +%Y%m%d-%H%M%S) /tmp/prompt.txt 1800
+```
+
+### 8.3. Theo dõi trạng thái & transcript
+```bash
+cat ~/.freepi-bot/state.json ~/.freepi-bot/ready.json ~/.freepi-bot/heartbeat.json
+jq -r '.status, .text, .usage' ~/.freepi-bot/outbox/<task-id>.json
+tail -f ~/.freepi-bot/bridge.log          # JSONL sự kiện bridge
+tail -f ~/.freepi-bot/telegram.log        # log relay
+tail -f ~/logs/freepi.log                 # output FreePi TUI
+ls -lt ~/.freepi-bot/transcripts/ | head  # transcript từng task
+```
+
+### 8.4. Ôn tập sự cố bot
+```bash
+# Dọn tiến trình FreePi sót (FreePi chỉ cho 1 session/account)
+pkill -x free-pi; ~/scripts/bot-services.sh restart
+
+# Huỷ task đang chạy
+echo '{"cmd":"abort"}' > ~/.freepi-bot/inbox/cmd-abort-$(date +%s).json
+
+# Xem RAM của bot
+ps -o pid,rss,comm -C free-pi
+```
+
+**Telegram**: bàn phím ghim 2 nút `☰ Menu` và `📁 Workspace`; lệnh `/menu`, `/ws`, `/status`, `/tasks`, `/result <id>`, `/abort`, `/reset`, `/restart`, `/log [n]`, `/keyboard`.

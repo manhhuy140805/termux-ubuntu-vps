@@ -72,10 +72,31 @@ start_services() {
     else
         echo "[Cloudflare] cloudflared is already running."
     fi
+
+    # 5. Start FreePi bot worker + Telegram relay (if installed)
+    start_bot
+}
+
+start_bot() {
+    # Optional FreePi bot worker (see docs/vi/bot-deploy-guide.md and scripts/bot/)
+    if [ -x "$HOME/scripts/bot-services.sh" ]; then
+        "$HOME/scripts/bot-services.sh" start >> "$LOG_DIR/bot-boot.log" 2>&1 || true
+        echo "[Bot] bot-services started (or already running)."
+    fi
+    if [ -x "$HOME/scripts/telegram-services.sh" ] && [ -f "$HOME/.config/freepi-bot/telegram.env" ]; then
+        "$HOME/scripts/telegram-services.sh" start >> "$LOG_DIR/bot-boot.log" 2>&1 || true
+        echo "[Bot] telegram-relay started (or already running)."
+    fi
 }
 
 stop_services() {
     echo "=== Stopping Services ==="
+    if [ -x "$HOME/scripts/telegram-services.sh" ]; then
+        "$HOME/scripts/telegram-services.sh" stop > /dev/null 2>&1 && echo "[Bot] telegram-relay stopped."
+    fi
+    if [ -x "$HOME/scripts/bot-services.sh" ]; then
+        "$HOME/scripts/bot-services.sh" stop > /dev/null 2>&1 && echo "[Bot] FreePi session stopped."
+    fi
     sudo service ssh stop > /dev/null 2>&1 && echo "[SSH] Stopped."
     sudo service redis-server stop > /dev/null 2>&1 && echo "[Redis] Stopped."
     killall cloudflared 2>/dev/null || pkill -9 cloudflared 2>/dev/null && echo "[Cloudflare] Stopped."
@@ -99,6 +120,8 @@ case "$1" in
         echo "SSH (:2222):  $(ss -lnt | grep -q ':2222 ' && echo 'ONLINE' || echo 'OFFLINE')"
         echo "Redis (:6379): $(ss -lnt | grep -q ':6379 ' && echo 'ONLINE' || echo 'OFFLINE')"
         echo "Tunnel:        $(pidof cloudflared > /dev/null && echo 'ONLINE' || echo 'OFFLINE')"
+        echo "FreePi bot:    $(command -v tmux >/dev/null 2>&1 && tmux has-session -t freepi 2>/dev/null && echo 'ONLINE' || echo 'OFFLINE')"
+        echo "Telegram relay:$(pgrep -f 'node .*telegram-relay' > /dev/null && echo ' ONLINE' || echo ' OFFLINE')"
         pm2 list
         ;;
     *)
