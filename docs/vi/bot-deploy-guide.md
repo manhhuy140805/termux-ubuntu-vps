@@ -150,7 +150,7 @@ telegram.log                 log relay
 | `TELEGRAM_STUCK_MINUTES` | `30` | ngưỡng báo task có thể bị block |
 | `TELEGRAM_RESET_STUCK_MINUTES` | `5` | ngưỡng báo kẹt resetting |
 | `WORKSPACES_ROOT` | `/home/dev` | root để picker duyệt workspace (nhiều root cách dấu phẩy; fallback `~/work`+`~/projects` nếu `/home/dev` chưa có) |
-| `WORKSPACES_EXCLUDE` | `focus-project` | tên thư mục ẩn khỏi workspace picker |
+| `WORKSPACES_EXCLUDE` | _(trống)_ | tên thư mục ẩn khỏi workspace picker (cách dấu phẩy) |
 
 ### 3.4. Quy ước prompt
 
@@ -257,7 +257,7 @@ chmod 600 ~/.config/freepi-bot/telegram.env
   - `☰ Menu` → inline menu: Status · Tasks · Workspace · Log · Abort · Reset · Restart.
   - `📁 Workspace` (hoặc `/ws`) → chọn thư mục làm việc bằng nút (ghi vào `bot.env` rồi restart FreePi ~40–60s; từ chối nếu bot đang chạy task).
 - `/status` (có workspace + session), `/tasks`, `/result <id>`, `/abort`, `/reset`, `/restart`, `/log [n]`, `/workspace <dir>`, `/help`.
-- Danh sách workspace = root trong `WORKSPACES_ROOT` (mặc định `/home/dev`) và các thư mục con trực tiếp của nó; mặc định ẩn `focus-project` (app + DB production) — đổi root bằng `WORKSPACES_ROOT=/path` (hoặc nhiều root cách dấu phẩy), đổi tên ẩn bằng `WORKSPACES_EXCLUDE`.
+- Danh sách workspace = root trong `WORKSPACES_ROOT` (mặc định `/home/dev`) và các thư mục con trực tiếp của nó; mặc định **không ẩn gì** — đổi root bằng `WORKSPACES_ROOT=/path` (hoặc nhiều root cách dấu phẩy), thêm tên cần ẩn bằng `WORKSPACES_EXCLUDE=a,b` nếu muốn.
 - **Workspace đã chọn được nhớ** trong `bot.env` → mặc định cho mọi lần chạy sau (kể cả restart/boot).
 
 ### Bước 6 — Watchdog + tự khởi động khi mở Ubuntu

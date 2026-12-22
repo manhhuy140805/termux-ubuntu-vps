@@ -150,7 +150,7 @@ telegram.log                 relay log
 | `TELEGRAM_STUCK_MINUTES` | `30` | "possibly blocked" alert threshold |
 | `TELEGRAM_RESET_STUCK_MINUTES` | `5` | stuck-resetting alert threshold |
 | `WORKSPACES_ROOT` | `/home/dev` | root folder(s) the workspace picker browses (comma-separated; falls back to `~/work`+`~/projects` if `/home/dev` is absent) |
-| `WORKSPACES_EXCLUDE` | `focus-project` | folder names hidden from the workspace picker |
+| `WORKSPACES_EXCLUDE` | _(empty)_ | folder names hidden from the workspace picker (comma-separated) |
 
 ### 3.4. Prompt convention
 
@@ -257,7 +257,7 @@ chmod 600 ~/.config/freepi-bot/telegram.env
   - `☰ Menu` → inline menu: Status · Tasks · Workspace · Log · Abort · Reset · Restart.
   - `📁 Workspace` (or `/ws`) → pick a working directory with buttons (writes `bot.env`, restarts FreePi ~40–60s; refused while a task is running).
 - `/status` (includes workspace + session), `/tasks`, `/result <id>`, `/abort`, `/reset`, `/restart`, `/log [n]`, `/workspace <dir>`, `/help`.
-- Workspace list = root(s) in `WORKSPACES_ROOT` (default `/home/dev`) plus their direct subdirectories; `focus-project` (production app + DB) is hidden by default — change roots with `WORKSPACES_ROOT=/path` (comma-separated for several), hidden names with `WORKSPACES_EXCLUDE`.
+- Workspace list = root(s) in `WORKSPACES_ROOT` (default `/home/dev`) plus their direct subdirectories; nothing is hidden by default — change roots with `WORKSPACES_ROOT=/path` (comma-separated for several), hide names with `WORKSPACES_EXCLUDE=a,b` if needed.
 - **The chosen workspace is remembered** in `bot.env` → default for every later run (including restarts/boot).
 
 ### Step 6 — Watchdog + autostart when Ubuntu starts
