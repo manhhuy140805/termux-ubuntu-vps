@@ -2,6 +2,9 @@
 
 [**[🇬🇧 Read English Version](../en/cicd-github-actions.md)** • **[🏠 Trang chủ](../../README.vi.md)**]
 
+> [!IMPORTANT]
+> **Quy trình mới (khuyên dùng):** repo này hiện có thêm [Deploy artifact từ CI + deploy từ máy dev](deploy-artifact-workflow.md) — quy trình đang chạy thật cho FocusProject: CI build artifact arm64 (~20 MB) → publish release `deploy-latest` → máy dev gọi `deploy.sh` trên phone để backup DB, thay binary, restart, health check. Tài liệu dưới đây (CI SSH → `git pull` → `npm install` trên phone) vẫn hữu ích cho app Node/Python cần migrate trên máy.
+
 Tài liệu này hướng dẫn chi tiết cách thiết lập một đường ống (pipeline) **CI/CD tự động hóa 100% với chi phí 0đ** bằng cách kết hợp **GitHub Actions**, **Tailscale**, và **máy chủ Android Ubuntu (PRoot)**.
 
 Mỗi khi bạn gõ `git push origin main` trên máy tính:

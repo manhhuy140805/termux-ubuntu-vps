@@ -48,6 +48,7 @@ Tài liệu này hướng dẫn bạn cách tận dụng một chiếc điện t
   - [Bước 7: Tự khởi động sau khi điện thoại Reboot (Termux:Boot)](#bước-7-tự-khởi-động-sau-khi-điện-thoại-reboot-termuxboot)
   - [Bước 8: Quản lý tiến trình, xem Log và Script tự động](#bước-8-quản-lý-tiến-trình-xem-log-và-script-tự-động)
 - [🚀 Giai đoạn 4: Tự động hóa CI/CD với GitHub Actions](#-giai-đoạn-4-tự-động-hóa-cicd-với-github-actions)
+- [📦 Giai đoạn 4.1: Deploy Artifact từ CI + Deploy từ máy dev (Workflow FocusProject)](#-giai-đoạn-41-deploy-artifact-từ-ci--deploy-từ-máy-dev-workflow-focusproject)
 - [🤖 Giai đoạn 5: Bot AI Worker (FreePi) + Telegram](#-giai-đoạn-5-bot-ai-worker-freepi--telegram)
 - [4. Các giới hạn kỹ thuật cần biết](#4-các-giới-hạn-kỹ-thuật-cần-biết)
 - [5. Checklist vận hành & Bảo trì](#5-checklist-vận-hành--bảo-trì)
@@ -633,6 +634,43 @@ Mỗi khi bạn gõ `git push origin main` trên máy tính, GitHub Actions sẽ
 * 👉 [**Hướng Dẫn Cài Đặt PostgreSQL & Quản Trị Bằng DBeaver**](docs/vi/dbeaver-database-guide.md) *(Bản tiếng Anh: [English Version](docs/en/dbeaver-database-guide.md))*
 
 *(File workflow mẫu có sẵn tại: [`.github/workflows/deploy.yml.example`](.github/workflows/deploy.yml.example))*.
+
+---
+
+## 📦 Giai đoạn 4.1: Deploy Artifact từ CI + Deploy từ máy dev (Workflow FocusProject)
+
+Quy trình deploy mới đang chạy thật cho **FocusProject** (Go API + Vue 3 frontend, 1 binary arm64 nhúng sẵn FE, SQLite): **CI build hết trên cloud** (frontend → `go:embed` → cross-compile arm64 → publish release `deploy-latest`), còn điện thoại **chỉ tải artifact ~20 MB từ GitHub Release**, backup binary + DB, thay binary, `pm2 restart`, health check — không cần `git pull`/`npm install`/toolchain trên máy.
+
+| | Pipeline cũ (`git pull` trên phone) | Quy trình artifact (FocusProject) |
+|---|---|---|
+| Build | Trên điện thoại (nặng RAM/CPU) | Trên runner cloud |
+| Toolchain phone | Node + npm/pnpm | Chỉ binary + `tar`, `curl`, `pm2` |
+| Thời gian deploy | 1–3 phút | ~5–15 giây |
+| Rollback | Khó | Backup binary + DB (5 bản) |
+| Đường truyền | Runner cloud → phone (hay timeout) | Deploy TỪ MÁY DEV (SSH/Tailscale hoặc cáp USB `adb forward`) |
+
+### File đi kèm
+
+- [`scripts/deploy/deploy.sh`](scripts/deploy/deploy.sh) — server-side: tải/nhận artifact, backup binary + DB, dừng app (PM2), giải nén, start, health check (env-configurable, mặc định `focus-project`/`vikunja`/`:3456`).
+- [`scripts/deploy/deploy-from-dev.sh`](scripts/deploy/deploy-from-dev.sh) — máy dev: 1 lệnh SSH vào phone → `deploy.sh --pull <tag>` → status.
+- [`scripts/deploy/app-services.sh`](scripts/deploy/app-services.sh) — quản lý riêng app (`start|stop|restart|status`).
+- [`.github/workflows/deploy-artifact.yml.example`](.github/workflows/deploy-artifact.yml.example) — workflow mẫu build arm64 → publish release `deploy-latest` (+ job deploy tuỳ chọn, bật bằng repo variable `ENABLE_CI_DEPLOY=true`).
+- **Hướng dẫn đầy đủ:** 👉 [**Quy Trình Deploy Artifact từ CI + Deploy Từ Máy Dev**](docs/vi/deploy-artifact-workflow.md) *(English: [English Version](docs/en/deploy-artifact-workflow.md))*.
+
+### Quick deploy
+
+```sh
+# Trên phone (một lần): copy scripts/deploy/* → ~/scripts/, chmod +x, tạo config.yml + APP_DIR
+# CI: push main -> build arm64 -> release deploy-latest
+# Máy dev (Tailscale):
+scripts/deploy/deploy-from-dev.sh
+# Máy dev (qua cáp USB, không cần Tailscale):
+adb forward tcp:2222 tcp:2222
+VPS_HOST=127.0.0.1 VPS_KEY=~/.ssh/id_ed25519 scripts/deploy/deploy-from-dev.sh
+# Hoặc deploy file artifact có sẵn:
+scp -P 2222 vikunja-arm64.tar.gz deploy@100.94.18.108:~/incoming/
+ssh -p 2222 deploy@100.94.18.108 '~/scripts/deploy.sh ~/incoming/vikunja-arm64.tar.gz && ~/scripts/app-services.sh status'
+```
 
 ---
 

@@ -16,6 +16,7 @@ This document compiles the most essential and frequently used DevOps commands fo
 6. [Hardware & Thermal Monitoring (RAM, CPU, Battery)](#6-hardware--thermal-monitoring-ram-cpu-battery)
 7. [Emergency Rescue & System Cleanup Commands](#7-emergency-rescue--system-cleanup-commands)
 8. [AI Bot Worker (FreePi) & Telegram](#8-ai-bot-worker-freepi--telegram)
+9. [Artifact Deploy from CI (FocusProject workflow)](#9-artifact-deploy-from-ci-focusproject-workflow)
 
 ---
 
@@ -327,3 +328,29 @@ ps -o pid,rss,comm -C free-pi
 ```
 
 **Telegram**: pinned 2-button keyboard `☰ Menu` + `📁 Workspace`; commands `/menu`, `/ws`, `/status`, `/tasks`, `/result <id>`, `/abort`, `/reset`, `/restart`, `/log [n]`, `/keyboard`.
+
+---
+
+## 9. Artifact Deploy from CI (FocusProject workflow)
+
+> Full guide: [docs/en/deploy-artifact-workflow.md](deploy-artifact-workflow.md) • Scripts: [scripts/deploy/](../../scripts/deploy/)
+
+```bash
+# Dev machine — deploy release deploy-latest (over Tailscale)
+scripts/deploy/deploy-from-dev.sh
+scripts/deploy/deploy-from-dev.sh <tag>
+
+# Dev machine — over USB (no Tailscale)
+adb forward tcp:2222 tcp:2222
+VPS_HOST=127.0.0.1 VPS_KEY=~/.ssh/id_ed25519 scripts/deploy/deploy-from-dev.sh
+
+# On the phone (PRoot) — manual deploy / app status
+~/scripts/deploy.sh --pull deploy-latest
+~/scripts/deploy.sh ~/incoming/vikunja-arm64.tar.gz
+~/scripts/app-services.sh status
+
+# Backups created by deploy.sh (~/backups, keep 5)
+ls -1t ~/backups/*.bak | head
+```
+
+For a different app set env `APP_NAME`, `APP_DIR`, `BIN_NAME`, `APP_PORT`, `HEALTH_PATH`, `DB_FILE`, `GITHUB_REPO`, `ARTIFACT_NAME` for `deploy.sh`.

@@ -43,6 +43,7 @@ Transform an old or spare Android smartphone into a lightweight, 24/7 personal w
   - [Step 7: Autostart on Reboot (Termux:Boot & Wake-Lock)](#step-7-autostart-on-reboot-termuxboot--wake-lock)
   - [Step 8: Process Monitoring & Useful Commands](#step-8-process-monitoring--useful-commands)
 - [🚀 Phase 4: Automated CI/CD with GitHub Actions](#-phase-4-automated-cicd-with-github-actions)
+- [📦 Phase 4.1: Artifact-based Deploy from CI + Deploy from the Dev Machine (FocusProject workflow)](#-phase-41-artifact-based-deploy-from-ci--deploy-from-the-dev-machine-focusproject-workflow)
 - [🤖 Phase 5: AI Bot Worker (FreePi) + Telegram](#-phase-5-ai-bot-worker-freepi--telegram)
 - [4. Known Limitations & Technical Constraints](#4-known-limitations--technical-constraints)
 - [5. Operations & Maintenance Checklist](#5-operations--maintenance-checklist)
@@ -541,6 +542,43 @@ Every time you run `git push origin main`, GitHub Actions will:
 * 👉 [**PostgreSQL Installation & Database Management via DBeaver**](docs/en/dbeaver-database-guide.md) *(Vietnamese: [Bản tiếng Việt](docs/vi/dbeaver-database-guide.md))*
 
 *(Workflow template available at: [`.github/workflows/deploy.yml.example`](.github/workflows/deploy.yml.example))*.
+
+---
+
+## 📦 Phase 4.1: Artifact-based Deploy from CI + Deploy from the Dev Machine (FocusProject workflow)
+
+The newer deploy workflow proven on **FocusProject** (Go API + Vue 3 frontend, one arm64 binary with FE embedded, SQLite): **CI builds everything on the cloud** (frontend → `go:embed` → arm64 cross-compile → publish release `deploy-latest`); the phone **only downloads a ~20 MB artifact from the GitHub Release**, backs up binary + DB, swaps the binary, `pm2 restart`s and health-checks — no `git pull`/`npm install`/toolchain on the device.
+
+| | Old pipeline (`git pull` on phone) | Artifact workflow (FocusProject) |
+|---|---|---|
+| Build | On the phone (RAM/CPU heavy) | On the cloud runner |
+| Toolchain on phone | Node + npm/pnpm | Just binary + `tar`, `curl`, `pm2` |
+| Deploy time | 1–3 minutes | ~5–15 seconds |
+| Rollback | Hard | Binary + DB backups (5 kept) |
+| Network path | Cloud runner → phone (times out) | Deploy FROM THE DEV MACHINE (SSH/Tailscale or USB `adb forward`) |
+
+### Files
+
+- [`scripts/deploy/deploy.sh`](scripts/deploy/deploy.sh) — server-side: pull/receive artifact, back up binary + DB, stop app (PM2), unpack, start, health check (env-configurable; defaults `focus-project`/`vikunja`/`:3456`).
+- [`scripts/deploy/deploy-from-dev.sh`](scripts/deploy/deploy-from-dev.sh) — dev machine: one SSH command → `deploy.sh --pull <tag>` → status.
+- [`scripts/deploy/app-services.sh`](scripts/deploy/app-services.sh) — manage this app only (`start|stop|restart|status`).
+- [`.github/workflows/deploy-artifact.yml.example`](.github/workflows/deploy-artifact.yml.example) — example workflow: build arm64 → publish release `deploy-latest` (+ optional deploy job gated by repo variable `ENABLE_CI_DEPLOY=true`).
+- **Full guide:** 👉 [**Artifact-based CI Deploy + Deploy from the Dev Machine**](docs/en/deploy-artifact-workflow.md) *(Vietnamese: [Bản tiếng Việt](docs/vi/deploy-artifact-workflow.md))*.
+
+### Quick deploy
+
+```sh
+# On the phone (once): copy scripts/deploy/* → ~/scripts/, chmod +x, create config.yml + APP_DIR
+# CI: push main -> build arm64 -> release deploy-latest
+# Dev machine (Tailscale):
+scripts/deploy/deploy-from-dev.sh
+# Dev machine (over USB, no Tailscale):
+adb forward tcp:2222 tcp:2222
+VPS_HOST=127.0.0.1 VPS_KEY=~/.ssh/id_ed25519 scripts/deploy/deploy-from-dev.sh
+# Or deploy a local artifact:
+scp -P 2222 vikunja-arm64.tar.gz deploy@100.94.18.108:~/incoming/
+ssh -p 2222 deploy@100.94.18.108 '~/scripts/deploy.sh ~/incoming/vikunja-arm64.tar.gz && ~/scripts/app-services.sh status'
+```
 
 ---
 

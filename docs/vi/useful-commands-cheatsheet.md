@@ -16,6 +16,7 @@ Tài liệu này tổng hợp toàn bộ các câu lệnh thực chiến thườ
 6. [Giám sát Tài nguyên Phần cứng & Nhiệt độ Máy (RAM, CPU, Pin)](#6-giám-sát-tài-nguyên-phần-cứng--nhiệt-độ-máy-ram-cpu-pin)
 7. [Các lệnh Cứu hộ Khẩn cấp & Dọn dẹp Hệ thống](#7-các-lệnh-cứu-hộ-khẩn-cấp--dọn-dẹp-hệ-thống)
 8. [Bot AI Worker (FreePi) & Telegram](#8-bot-ai-worker-freepi--telegram)
+9. [Deploy Artifact từ CI (workflow FocusProject)](#9-deploy-artifact-từ-ci-workflow-focusproject)
 
 ---
 
@@ -326,3 +327,29 @@ ps -o pid,rss,comm -C free-pi
 ```
 
 **Telegram**: bàn phím ghim 2 nút `☰ Menu` và `📁 Workspace`; lệnh `/menu`, `/ws`, `/status`, `/tasks`, `/result <id>`, `/abort`, `/reset`, `/restart`, `/log [n]`, `/keyboard`.
+
+---
+
+## 9. Deploy Artifact từ CI (workflow FocusProject)
+
+> Hướng dẫn đầy đủ: [docs/vi/deploy-artifact-workflow.md](deploy-artifact-workflow.md) • Script: [scripts/deploy/](../../scripts/deploy/)
+
+```bash
+# Máy dev — deploy release deploy-latest (qua Tailscale)
+scripts/deploy/deploy-from-dev.sh
+scripts/deploy/deploy-from-dev.sh <tag>
+
+# Máy dev — deploy qua cáp USB (không cần Tailscale)
+adb forward tcp:2222 tcp:2222
+VPS_HOST=127.0.0.1 VPS_KEY=~/.ssh/id_ed25519 scripts/deploy/deploy-from-dev.sh
+
+# Trên phone (PRoot) — deploy thủ công / xem trạng thái app
+~/scripts/deploy.sh --pull deploy-latest
+~/scripts/deploy.sh ~/incoming/vikunja-arm64.tar.gz
+~/scripts/app-services.sh status
+
+# Backup do deploy.sh tạo (~/backups, giữ 5 bản)
+ls -1t ~/backups/*.bak | head
+```
+
+Đổi app khác: đặt env `APP_NAME`, `APP_DIR`, `BIN_NAME`, `APP_PORT`, `HEALTH_PATH`, `DB_FILE`, `GITHUB_REPO`, `ARTIFACT_NAME` cho `deploy.sh`.

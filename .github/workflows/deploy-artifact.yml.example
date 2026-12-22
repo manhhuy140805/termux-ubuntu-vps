@@ -1,0 +1,176 @@
+# ==============================================================================
+# GitHub Actions Workflow: Build arm64 artifact → publish rolling release
+#                          → (tuỳ chọn) deploy lên Android VPS
+#
+# Quy trình lấy từ FocusProject (Vikunja: Go API + Vue 3 frontend, 1 binary arm64
+# nhúng sẵn frontend dist, SQLite, Cloudflare Tunnel) — xem
+# docs/vi/deploy-artifact-workflow.md (English: docs/en/deploy-artifact-workflow.md).
+#
+# Copy file này thành .github/workflows/deploy.yml trong repo ứng dụng của bạn.
+#
+# Ý tưởng chính:
+#   - Máy cloud build hết (frontend + cross-compile arm64) → phone KHÔNG build.
+#   - Artifact ~20MB được publish vào release rolling "deploy-latest".
+#   - Phone tải artifact từ GitHub release (curl), backup binary + DB, pm2 restart,
+#     health check — deploy.sh trên phone làm toàn bộ.
+#   - Deploy thực tế nên chạy TỪ MÁY DEV (scripts/deploy/deploy-from-dev.sh) vì
+#     runner cloud → phone qua Tailscale relay không ổn định khi phone dùng 4G;
+#     job "deploy" dưới đây là tuỳ chọn / fallback.
+# ==============================================================================
+name: Build & Deploy arm64 artifact
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write      # publish rolling release deploy-latest
+  deployments: write   # deployment statuses (nếu bật job deploy)
+
+env:
+  # ↓↓↓ Đổi các giá trị này cho app của bạn ↓↓↓
+  ARTIFACT_NAME: vikunja-arm64.tar.gz
+  # HEALTH_URL dùng cho deployment status (tuỳ chọn)
+  PUBLIC_URL: https://app.myserverdemo.net/
+
+jobs:
+  build:
+    name: Build arm64 artifact
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # --- Go + pnpm (FocusProject / Vikunja) ---------------------------------
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json # reads "packageManager": pnpm@12.x
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install arm64 cross-compiler (CGO required by mattn/go-sqlite3)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+
+      - name: Build frontend (embed dist into binary)
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Cross-compile arm64
+        env:
+          CGO_ENABLED: 1
+          GOOS: linux
+          GOARCH: arm64
+          CC: aarch64-linux-gnu-gcc
+        run: |
+          go build -trimpath -ldflags "-s -w" -o vikunja .
+          file vikunja # must show: ELF 64-bit LSB executable, ARM aarch64
+
+      # --- Các stack khác (ví dụ): ---------------------------------------------
+      # Node/NestJS:  pnpm build && tar -czf app.tar.gz dist package.json pnpm-lock.yaml
+      #               (hoặc bundle node_modules production nếu phone không có mạng npm)
+      # Python:       pip install -r requirements.txt -t vendor && tar -czf app.tar.gz app.py vendor
+      #
+      # Lưu ý: phone chỉ cần GIẢI NÉN + RESTART; mọi thứ nặng (cài deps, build,
+      # migrate schema nếu làm được ở CI) nên chạy trên runner.
+
+      - name: Package artifact
+        run: tar -czf "$ARTIFACT_NAME" vikunja
+
+      - name: Publish to GitHub Release (phone pulls from here — DERP too slow for scp)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete deploy-latest --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create deploy-latest "$ARTIFACT_NAME" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Deploy $GITHUB_SHA" --notes "Rolling deploy artifact (auto-replaced)"
+
+      - name: Upload artifact (for manual download / debugging)
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-artifact
+          path: ${{ env.ARTIFACT_NAME }}
+          retention-days: 3
+
+  # ---------------------------------------------------------------------------
+  # Job deploy là TUỲ CHỌN.
+  # Khuyến nghị: deploy từ máy dev bằng scripts/deploy/deploy-from-dev.sh
+  # (ổn định hơn runner cloud → phone qua Tailscale, đặc biệt khi phone dùng 4G).
+  # Nếu vẫn muốn CI tự deploy: cần secrets TAILSCALE_AUTHKEY, SSH_HOST, SSH_PORT,
+  # SSH_USER, SSH_PRIVATE_KEY; trên phone phải có ~/scripts/deploy.sh.
+  # ---------------------------------------------------------------------------
+  deploy:
+    name: Deploy to Android VPS (optional)
+    if: ${{ vars.ENABLE_CI_DEPLOY == 'true' }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: android-vps
+    steps:
+      - name: Create GitHub deployment (shows on the Deployments page)
+        id: deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DEPLOYMENT_ID=$(printf '{"ref":"%s","environment":"android-vps","auto_merge":false,"required_contexts":[],"description":"Deploy arm64 artifact to Android VPS"}' "$GITHUB_SHA" \
+            | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq '.id')
+          echo "id=$DEPLOYMENT_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
+          authkey-ephemeral: true
+
+      - name: Prepare SSH key
+        run: |
+          install -m 600 /dev/null ssh_key
+          echo "${{ secrets.SSH_PRIVATE_KEY }}" > ssh_key
+
+      - name: Trigger pull-deploy on VPS (retry — phone's tailscale can flap)
+        uses: nick-fields/retry@v3
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+        with:
+          timeout_minutes: 5
+          max_attempts: 3
+          retry_wait_seconds: 60
+          command: |
+            ssh -i ssh_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+              -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+              'bash ~/scripts/deploy.sh --pull deploy-latest && bash ~/scripts/app-services.sh status'
+
+      - name: Cleanup SSH key
+        if: always()
+        run: rm -f ssh_key
+
+      - name: Set deployment status
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/deployments/${{ steps.deployment.outputs.id }}/statuses" \
+            -f state="${{ job.status }}" -f environment=android-vps -f auto_inactive=true \
+            -f environment_url="${{ env.PUBLIC_URL }}" \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

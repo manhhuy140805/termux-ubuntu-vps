@@ -2,6 +2,9 @@
 
 [**[🇻🇳 Đọc bản Tiếng Việt](../vi/cicd-github-actions.md)** • **[🏠 Home](../../README.md)**]
 
+> [!IMPORTANT]
+> **Newer workflow (recommended):** this repo now includes [Artifact-based CI deploy + deploy from the dev machine](deploy-artifact-workflow.md) — the workflow running in production for FocusProject: CI builds a ~20 MB arm64 artifact → publishes release `deploy-latest` → the dev machine calls `deploy.sh` on the phone to back up the DB, swap the binary, restart and health-check. The guide below (CI SSH → `git pull` → `npm install` on the phone) is still useful for Node/Python apps that must run migrations on the device.
+
 This guide provides a comprehensive setup for an **enterprise-grade, 100% automated CI/CD pipeline ($0 cost)** combining **GitHub Actions**, **Tailscale Mesh VPN**, and an **Android Ubuntu (PRoot) server**.
 
 Every time you execute `git push origin main` on your PC:
