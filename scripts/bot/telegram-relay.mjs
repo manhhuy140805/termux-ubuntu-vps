@@ -181,9 +181,10 @@ function currentWorkspace() {
 function listWorkspaces() {
 	const current = currentWorkspace();
 	const roots = workspaceRoots();
-	// Production app dirs (DB, secrets) are hidden from the picker by default.
+	// Optional hidden names (WORKSPACES_EXCLUDE=a,b). Empty by default so any repo
+	// cloned under WORKSPACES_ROOT is visible (production app dirs live outside the root).
 	const exclude = new Set(
-		(process.env.WORKSPACES_EXCLUDE ?? "focus-project")
+		(process.env.WORKSPACES_EXCLUDE ?? readBotEnv("WORKSPACES_EXCLUDE") ?? "")
 			.split(",")
 			.map((s) => s.trim())
 			.filter(Boolean),

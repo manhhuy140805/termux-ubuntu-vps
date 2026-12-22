@@ -190,7 +190,8 @@ Muốn chat tay thì `bot-services.sh stop` trước, xong `start` lại.
 
   Danh sách workspace lấy từ root trong `WORKSPACES_ROOT` (mặc định `/home/dev`, nhiều root cách dấu phẩy;
   fallback `~/work` + `~/projects` nếu `/home/dev` chưa có) — picker liệt kê root và các thư mục con trực tiếp
-  của nó; mặc định ẩn `focus-project` (thư mục app + DB production) — override bằng env `WORKSPACES_EXCLUDE=a,b`.
+  của nó; mặc định **không ẩn gì** — thêm tên cần ẩn vào env `WORKSPACES_EXCLUDE=a,b` nếu muốn (vd. khi root là
+  `~/projects` chứa thư mục app + DB production).
 
 Khuyến nghị khi viết prompt task (để báo cáo gọn):
 
